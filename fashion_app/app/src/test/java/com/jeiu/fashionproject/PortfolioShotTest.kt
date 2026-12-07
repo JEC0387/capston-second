@@ -2,9 +2,12 @@ package com.jeiu.fashionproject
 
 import android.app.Application
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import org.robolectric.shadows.ShadowDialog
 import com.jeiu.fashionproject.data.AuthStore
 import com.jeiu.fashionproject.data.BackendApi
 import com.jeiu.fashionproject.ui.screens.LoginScreen
@@ -30,7 +33,7 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w393dp-h852dp-xxhdpi")
 class PortfolioShotTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val server = MockWebServer()
     private lateinit var previous: String
     private val out = File(System.getProperty("user.dir"), "build/portfolio-shots").apply { mkdirs() }
@@ -53,17 +56,25 @@ class PortfolioShotTest {
         val f = AuthStore::class.java.getDeclaredField("_account").apply { isAccessible = true }
         (f.get(AuthStore) as MutableStateFlow<AuthStore.Account?>).value = a
     }
-    private fun save(node: SemanticsNodeInteraction, name: String) {
-        val bmp = node.captureToImage().asAndroidBitmap()
+    private fun saveView(v: View, name: String) {
+        if (v.width <= 0 || v.height <= 0) {
+            val dm = v.resources.displayMetrics
+            v.measure(View.MeasureSpec.makeMeasureSpec(dm.widthPixels, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(dm.heightPixels, View.MeasureSpec.AT_MOST))
+            v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+        }
+        val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(bmp))
         File(out, name).outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+    private fun saveScreen(name: String) { compose.waitForIdle(); saveView(compose.activity.window.decorView, name) }
 
     @Test fun loginScreen() {
         setAccount(null)
         compose.setContent { FashionProjectTheme { LoginScreen(onDone = {}) } }
         runCatching { compose.waitUntil(8_000) { runCatching { compose.onNodeWithText("카카오로 계속하기").assertIsEnabled() }.isSuccess } }
         compose.waitForIdle()
-        save(compose.onRoot(), "login.png")
+        saveScreen("login.png")
     }
 
     @Test fun myPageLogout() {
@@ -72,12 +83,13 @@ class PortfolioShotTest {
             FashionProjectTheme { MyPageScreen(onStyleAnalysis = {}, onStyleSuggestion = {}, onBodyAnalysis = {}) }
         }
         compose.waitForIdle()
-        save(compose.onRoot(), "mypage_top.png")
+        saveScreen("mypage_top.png")
         compose.onNodeWithTag("myLogout").performScrollTo()
         compose.waitForIdle()
-        save(compose.onRoot(), "mypage_logout.png")
+        saveScreen("mypage_logout.png")
         compose.onNodeWithTag("myLogout").performClick()
         compose.waitForIdle()
-        save(compose.onNode(isDialog()), "logout_dialog.png")
+        compose.onNode(isDialog()).assertExists()
+        saveView(ShadowDialog.getLatestDialog().window!!.decorView, "logout_dialog.png")
     }
 }
