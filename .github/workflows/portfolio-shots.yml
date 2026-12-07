@@ -1,35 +1,13 @@
-name: Portfolio screenshots
+name: Portfolio screenshots cleanup
 on:
   push:
     branches: [ci/portfolio-shots]
 permissions:
   contents: write
 jobs:
-  shots:
+  cleanup:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      ANDROID_USER_HOME: ${{ github.workspace }}/../android-user
-    defaults: {run: {shell: bash, working-directory: fashion_app}}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '21', cache: gradle}
-      - name: Android SDK
-        run: |
-          mkdir -p "$ANDROID_USER_HOME"
-          printf 'y\n%.0s' {1..100} | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" 'platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools' >/dev/null
-      - name: Capture
-        run: |
-          for attempt in 1 2 3 4; do bash gradlew --version --console=plain >/dev/null && break; sleep $((attempt * 20)); done
-          bash gradlew :app:testDebugUnitTest --tests 'com.jeiu.fashionproject.PortfolioShotTest' --console=plain --max-workers=2 2>&1 | tee "$RUNNER_TEMP/t.log" | grep -E "^e: |FAIL|BUILD|PortfolioShot" || true
-          grep -E "^e: |Exception|Error" "$RUNNER_TEMP/t.log" | head -15 | sed 's/^/::warning::/' || true
-          for f in app/build/test-results/testDebugUnitTest/*.xml; do grep -A3 "<failure" "$f" | head -8 | tr '\n' ' ' | sed 's/^/::warning::/'; echo; done || true
-          ls -la app/build/portfolio-shots | sed 's/^/::notice::/' || true
-      - name: Publish
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="portfolio-shots-$(git rev-parse --short=7 HEAD)"
-          gh release create "$TAG" app/build/portfolio-shots/*.png --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "$TAG" --notes "temporary"
-          echo "::notice::published $TAG"
+        run: gh release delete portfolio-shots-9809ec8 --repo "$GITHUB_REPOSITORY" --cleanup-tag -y && echo "::notice::deleted"
